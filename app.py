@@ -943,18 +943,18 @@ def inject_simulated_bed_event(
     n = len(bed_df)
     s = max(30, min(int(start_min), n - 25))
 
-    rr = bed_df["rr"].to_numpy(dtype=float)
-    hr = bed_df["hr"].to_numpy(dtype=float)
-    spo2 = bed_df["spo2"].to_numpy(dtype=float)
-    sbp = bed_df["sbp"].to_numpy(dtype=float)
-    dbp = bed_df["dbp"].to_numpy(dtype=float)
-    uo = bed_df["urine_output"].to_numpy(dtype=float)
-    etco2 = bed_df["etco2"].to_numpy(dtype=float)
-    pip = bed_df["pip"].to_numpy(dtype=float)
-    vte = bed_df["vte"].to_numpy(dtype=float)
-    temp_grad = bed_df["temp_gradient"].to_numpy(dtype=float)
-    art = bed_df["artifact_suppressed"].to_numpy(dtype=bool)
-    sqi = bed_df["sqi_status"].to_numpy(dtype=object)
+    rr = bed_df["rr"].to_numpy(dtype=float, copy=True)
+    hr = bed_df["hr"].to_numpy(dtype=float, copy=True)
+    spo2 = bed_df["spo2"].to_numpy(dtype=float, copy=True)
+    sbp = bed_df["sbp"].to_numpy(dtype=float, copy=True)
+    dbp = bed_df["dbp"].to_numpy(dtype=float, copy=True)
+    uo = bed_df["urine_output"].to_numpy(dtype=float, copy=True)
+    etco2 = bed_df["etco2"].to_numpy(dtype=float, copy=True)
+    pip = bed_df["pip"].to_numpy(dtype=float, copy=True)
+    vte = bed_df["vte"].to_numpy(dtype=float, copy=True)
+    temp_grad = bed_df["temp_gradient"].to_numpy(dtype=float, copy=True)
+    art = bed_df["artifact_suppressed"].to_numpy(dtype=bool, copy=True)
+    sqi = bed_df["sqi_status"].to_numpy(dtype=object, copy=True)
 
     if spec["kind"] == "artifact":
         i0 = s
@@ -1197,98 +1197,225 @@ def run_mac_v3_surveillance_engine(db_path: str = DB_NAME, patient_id: str | Non
     return cohort_df
 
 
-def evaluate_bedside_context(row: pd.Series) -> list[dict]:
+def evaluate_bedside_context(row: pd.Series, bp_modality: str = "ART (1m)") -> list[dict]:
+    """
+    Evaluates active 7-syndrome detectors and returns signal-anchored bedside context
+    where every recommended action explicitly cites its triggering physiological driver,
+    clinical rationale, and linked 1-tap intervention tag.
+    """
     alerts = []
+    bp_tag = "Continuous ART" if "ART" in str(bp_modality) else "NIBP Q15m Cuff"
+
     if bool(row.get("vent_mechanics_alert", False)):
         if float(row.get("pip_zscore", 0.0)) < -2.4:
+            sig = f"PIP {row['pip_clean']} cmH2O (Z {row['pip_zscore']:+g}), VTe {int(row['vte_clean'])} mL (Z {row['vte_zscore']:+g})"
+            items = [
+                {
+                    "action": "Verify tracheostomy/ETT cuff inflation pressure & pilot balloon seal",
+                    "driver": f"Low PIP ({row['pip_clean']} cmH₂O) + VTe loss ({int(row['vte_clean'])} mL)",
+                    "rationale": "Rules out cuff leak or circuit disconnect before hypoxemia develops",
+                    "linked_tag": "PEEP / Mode Check",
+                },
+                {
+                    "action": "Inspect ventilator wye, HME filter & inline suction port for loose seals",
+                    "driver": f"VTe Z {row['vte_zscore']:+g} SD",
+                    "rationale": "Restores delivered minute ventilation and prevents CO₂ accumulation",
+                    "linked_tag": "PEEP / Mode Check",
+                },
+            ]
             alerts.append({
                 "title": "Circuit Leak / Cuff Pressure Drop",
-                "signal_read": f"PIP {row['pip_clean']} cmH2O (Z {row['pip_zscore']:+g}), VTe {int(row['vte_clean'])} mL (Z {row['vte_zscore']:+g})",
-                "bedside_cues": [
-                    "Check tracheostomy/ETT cuff inflation pressure and pilot balloon",
-                    "Inspect ventilator circuit wye, HME filter, and inline suction port for loose seals",
-                    "Verify exhaled tidal volume recovery on ventilator screen",
-                ],
+                "priority": 1,
+                "signal_read": sig,
+                "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+                "action_items": items,
             })
         elif float(row.get("rr_zscore", 0.0)) < -2.0 and float(row.get("etco2_zscore", 0.0)) > 2.5:
+            sig = f"EtCO2 {row['etco2_clean']} mmHg (Z {row['etco2_zscore']:+g}), RR {row['rr_clean']} bpm (Z {row['rr_zscore']:+g})"
+            items = [
+                {
+                    "action": "Assess level of consciousness, sedation depth & spontaneous respiratory drive",
+                    "driver": f"Rising EtCO₂ ({row['etco2_clean']} mmHg, Z {row['etco2_zscore']:+g}) + Bradypnea ({row['rr_clean']} bpm)",
+                    "rationale": "Detects oversedation or CNS depression prior to hypercapnic narcosis",
+                    "linked_tag": "Analgesia / Sedation",
+                },
+                {
+                    "action": "Verify ventilator backup rate & recent analgesic/sedative infusions with RT",
+                    "driver": f"RR Z {row['rr_zscore']:+g} SD",
+                    "rationale": "Ensures adequate mandatory minute ventilation while titrating sedation",
+                    "linked_tag": "Analgesia / Sedation",
+                },
+            ]
             alerts.append({
                 "title": "Silent Hypoventilation / CO2 Retention",
-                "signal_read": f"EtCO2 {row['etco2_clean']} mmHg (Z {row['etco2_zscore']:+g}), RR {row['rr_clean']} bpm (Z {row['rr_zscore']:+g})",
-                "bedside_cues": [
-                    "Assess level of consciousness, sedation depth, and spontaneous respiratory effort",
-                    "Review backup ventilator rate and recent analgesic/sedative infusions",
-                    "Notify RT/MD if hypercapnia persists",
-                ],
+                "priority": 1,
+                "signal_read": sig,
+                "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+                "action_items": items,
             })
         else:
+            sig = f"PIP {row['pip_clean']} cmH2O (Z {row['pip_zscore']:+g}), EtCO2 {row['etco2_clean']} mmHg, VTe {int(row['vte_clean'])} mL"
+            items = [
+                {
+                    "action": "Assess inline suction patency, secretions & ETT/trach tube position",
+                    "driver": f"PIP {row['pip_clean']} cmH₂O (Z {row['pip_zscore']:+g}, {row['dPIP_dt_30m']:+g}/30m)",
+                    "rationale": "Rising peak pressure + rising EtCO₂ signals airway secretion plugging or kink",
+                    "linked_tag": "Inline Suctioning",
+                },
+                {
+                    "action": "Inspect circuit tubing for condensation/kinks & auscultate breath sounds with RT",
+                    "driver": f"EtCO₂ {row['etco2_clean']} mmHg (Z {row['etco2_zscore']:+g})",
+                    "rationale": "Distinguishes mechanical circuit resistance from bronchospasm or mucus",
+                    "linked_tag": "PEEP / Mode Check",
+                },
+            ]
             alerts.append({
                 "title": "Airway / Vent Mechanics Drift",
-                "signal_read": f"PIP {row['pip_clean']} cmH2O (Z {row['pip_zscore']:+g}), EtCO2 {row['etco2_clean']} mmHg, VTe {int(row['vte_clean'])} mL",
-                "bedside_cues": [
-                    "Check inline suction patency, secretions, and ETT/trach position",
-                    "Inspect circuit tubing for kinks, condensation, or ventilator alarm limits",
-                    "Reassess breath sounds and airway resistance with RT",
-                ],
+                "priority": 1,
+                "signal_read": sig,
+                "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+                "action_items": items,
             })
+
     if bool(row.get("autonomic_dysreflexia_alert", False)):
+        sig = f"SBP {int(row['sbp_clean'])} mmHg (Z {row['sbp_zscore']:+g}), HR {row['hr_clean']} bpm (Z {row['hr_zscore']:+g})"
+        items = [
+            {
+                "action": "Check Foley catheter tubing for kinks/occlusion & perform bladder scan immediately",
+                "driver": f"Acute SBP surge {int(row['sbp_clean'])} mmHg (Z {row['sbp_zscore']:+g}) + Reflex Bradycardia ({row['hr_clean']} bpm)",
+                "rationale": "Bladder distension is the #1 trigger of autonomic dysreflexia in high-SCI patients",
+                "linked_tag": "Foley / Cath Check",
+            },
+            {
+                "action": "Sit patient upright (if hemodynamics permit) & loosen abdominal binders/clothing",
+                "driver": f"SBP velocity {row['dSBP_dt_30m']:+g} mmHg/30m ({bp_tag})",
+                "rationale": "Orthostatic pooling lowers cerebral perfusion pressure while removing noxious stimuli",
+                "linked_tag": "Turn / Mobilize",
+            },
+        ]
         alerts.append({
             "title": "Autonomic Dysreflexia Pattern",
-            "signal_read": f"SBP {int(row['sbp_clean'])} mmHg (Z {row['sbp_zscore']:+g}), HR {row['hr_clean']} bpm (Z {row['hr_zscore']:+g})",
-            "bedside_cues": [
-                "Sit patient upright if hemodynamics allow and loosen tight clothing/binders",
-                "Check Foley catheter tubing for kinks, occlusion, or bladder distension",
-                "Assess for noxious stimuli (bowel impaction, skin pressure, cuff tightness)",
-            ],
+            "priority": 1,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
         })
-    if bool(row.get("core_velocity_alert", False)) or bool(row.get("occult_shock_alert", False)):
-        alerts.append({
-            "title": "Hemodynamic & Pulse Pressure Drift",
-            "signal_read": f"SBP {int(row['sbp_clean'])}/{int(row['dbp_clean'])} (Z {row['sbp_zscore']:+g}), PP {row['pulse_pressure_clean']} mmHg ({row['dPP_dt_30m']:+g}/30m), RR {row['rr_clean']} bpm",
-            "bedside_cues": [
-                "Check skin warmth, capillary refill, urine output trend, and IV/line patency",
-                "Review recent fluid balance, diuretics, or vasoactive infusions",
-                "Notify team early with 30m trend velocity if narrowing pulse pressure persists",
-            ],
-        })
-    if bool(row.get("sepsis_perfusion_alert", False)):
-        alerts.append({
-            "title": "Early Sepsis / Vasodilatory Drift",
-            "signal_read": f"Temp ΔT {row['temp_gradient_clean']}°C (Z {row['temp_gradient_zscore']:+g}), RR {row['rr_clean']} bpm, HR {row['hr_clean']} bpm",
-            "bedside_cues": [
-                "Check core-to-peripheral temperature gradient, capillary refill, and urine output trend",
-                "Review cultures, lactate, and fluid/antimicrobial/vasopressor orders with MD/RN",
-                "Monitor closely for hypotension or widening/narrowing pulse pressure",
-            ],
-        })
+
     if bool(row.get("brady_collapse_alert", False)):
+        sig = f"HR {row['hr_clean']} bpm ({row['dHR_dt_30m']:+g}/30m, Z {row['hr_zscore']:+g}), SBP {int(row['sbp_clean'])} mmHg"
+        items = [
+            {
+                "action": "Verify 5-lead rhythm strip, oxygenation & airway patency immediately",
+                "driver": f"Downward HR velocity {row['dHR_dt_30m']:+g} bpm/30m (HR {row['hr_clean']} bpm, Z {row['hr_zscore']:+g})",
+                "rationale": "Hypoxia and vagal stimulation are the most reversible causes of acute bradycardia",
+                "linked_tag": "Inline Suctioning",
+            },
+            {
+                "action": "Review nodal-blocking meds/sedation & notify MD if downward HR velocity persists",
+                "driver": f"SBP {int(row['sbp_clean'])} mmHg (Z {row['sbp_zscore']:+g})",
+                "rationale": "Prevents progression to low-output bradycardic arrest",
+                "linked_tag": "Vasopressor Titration",
+            },
+        ]
         alerts.append({
             "title": "Trend-Sensitive Bradycardic Drift",
-            "signal_read": f"HR {row['hr_clean']} bpm ({row['dHR_dt_30m']:+g}/30m, Z {row['hr_zscore']:+g}), SBP {int(row['sbp_clean'])} mmHg",
-            "bedside_cues": [
-                "Verify rhythm strip, oxygenation, and airway patency immediately",
-                "Review nodal-blocking meds, sedation, or vagal triggers",
-                "Prepare atropine/pacing protocol and notify MD if downward HR velocity continues",
-            ],
+            "priority": 1,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
         })
+
     if bool(row.get("hypoxemic_drift_alert", False)):
+        sig = f"SpO₂ {row['spo2_clean']}% (Z {row['spo2_zscore']:+g}), RR {row['rr_clean']} bpm, EtCO₂ {row['etco2_clean']} mmHg"
+        items = [
+            {
+                "action": "Confirm SpO₂ plethysmograph waveform quality & verify FiO₂/PEEP delivery",
+                "driver": f"SpO₂ {row['spo2_clean']}% (Z {row['spo2_zscore']:+g}) + RR {row['rr_clean']} bpm",
+                "rationale": "Rules out probe malposition or oxygen supply interruption before escalating FiO₂",
+                "linked_tag": "Probe Reposition",
+            },
+            {
+                "action": "Auscultate lung bases & clear airway secretions / assess atelectasis with RT",
+                "driver": f"EtCO₂ {row['etco2_clean']} mmHg (Z {row['etco2_zscore']:+g})",
+                "rationale": "Addresses V/Q mismatch and secretion-induced alveolar derecruitment",
+                "linked_tag": "Inline Suctioning",
+            },
+        ]
         alerts.append({
             "title": "Progressive Gas-Exchange / Hypoxemic Drift",
-            "signal_read": f"SpO₂ {row['spo2_clean']}% (Z {row['spo2_zscore']:+g}), RR {row['rr_clean']} bpm, EtCO₂ {row['etco2_clean']} mmHg",
-            "bedside_cues": [
-                "Verify SpO₂ sensor waveform quality and FiO₂/PEEP delivery",
-                "Auscultate lung fields and assess secretion clearance needs with RT",
-                "Evaluate work of breathing and recruitable atelectasis",
-            ],
+            "priority": 2,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
         })
+
+    if bool(row.get("core_velocity_alert", False)) or bool(row.get("occult_shock_alert", False)):
+        sig = f"SBP {int(row['sbp_clean'])}/{int(row['dbp_clean'])} (Z {row['sbp_zscore']:+g}), PP {row['pulse_pressure_clean']} mmHg ({row['dPP_dt_30m']:+g}/30m), RR {row['rr_clean']} bpm"
+        items = [
+            {
+                "action": "Check peripheral warmth, capillary refill, hourly urine output & IV/line patency",
+                "driver": f"Pulse Pressure {row['pulse_pressure_clean']} mmHg ({row['dPP_dt_30m']:+g}/30m, {bp_tag})",
+                "rationale": "Narrowing pulse pressure + tachypnea signals falling stroke volume before overt hypotension",
+                "linked_tag": "Fluid / Diuretic",
+            },
+            {
+                "action": "Review net fluid balance, diuretics & vasoactive infusions; update MD with 30m PP trend",
+                "driver": f"SBP {int(row['sbp_clean'])}/{int(row['dbp_clean'])} (Z {row['sbp_zscore']:+g}) + RR {row['rr_clean']} bpm",
+                "rationale": "Enables early preload or vasopressor optimization during compensated shock",
+                "linked_tag": "Vasopressor Titration",
+            },
+        ]
+        alerts.append({
+            "title": "Hemodynamic & Pulse Pressure Drift",
+            "priority": 2,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
+        })
+
+    if bool(row.get("sepsis_perfusion_alert", False)):
+        sig = f"Temp ΔT {row['temp_gradient_clean']}°C (Z {row['temp_gradient_zscore']:+g}), RR {row['rr_clean']} bpm, HR {row['hr_clean']} bpm"
+        items = [
+            {
+                "action": "Assess core-to-peripheral temp gap, capillary refill & urine output trend",
+                "driver": f"Temp ΔT {row['temp_gradient_clean']}°C (Z {row['temp_gradient_zscore']:+g}) + HR {row['hr_clean']} bpm + RR {row['rr_clean']} bpm",
+                "rationale": "Widening core-peripheral ΔT with dual tachypnea/tachycardia flags early septic vasoconstriction",
+                "linked_tag": "Fluid / Diuretic",
+            },
+            {
+                "action": "Review lactate, blood cultures & antimicrobial/fluid orders with MD/RN",
+                "driver": f"HR velocity {row['dHR_dt_30m']:+g} bpm/30m • RR Z {row['rr_zscore']:+g} SD",
+                "rationale": "Supports timely bundle initiation before vasodilatory hypotension sets in",
+                "linked_tag": "Vasopressor Titration",
+            },
+        ]
+        alerts.append({
+            "title": "Early Sepsis / Vasodilatory Drift",
+            "priority": 2,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
+        })
+
     if not alerts and bool(row.get("phys_squeeze_active", False)):
+        sig = f"Coil Index at {row['phys_squeeze_score']}% with coordinated personal Z-score drift"
+        items = [
+            {
+                "action": "Perform focused respiratory & hemodynamic bedside check before threshold breakout",
+                "driver": f"Multi-Signal Coil {row['phys_squeeze_score']}% (RR Z {row['rr_zscore']:+g}, PIP Z {row['pip_zscore']:+g}, PP Z {row['pulse_pressure_zscore']:+g})",
+                "rationale": "Multiple vitals are drifting simultaneously within 1.8–2.5 SD of personal baseline",
+                "linked_tag": "PEEP / Mode Check",
+            },
+        ]
         alerts.append({
             "title": "Multi-Signal Variability Coil",
-            "signal_read": f"Coil Index at {row['phys_squeeze_score']}% with coordinated personal Z-score drift",
-            "bedside_cues": [
-                "Perform focused respiratory and hemodynamic reassessment",
-                "Verify recent care tags or medication changes are logged",
-            ],
+            "priority": 3,
+            "signal_read": sig,
+            "bedside_cues": [f"{it['action']} — [{it['driver']}]" for it in items],
+            "action_items": items,
         })
+
+    alerts.sort(key=lambda x: x.get("priority", 9))
     return alerts
 
 
@@ -1324,18 +1451,18 @@ def apply_care_tag_to_telemetry(db_path: str, pid: str, start_min: int, tag_labe
     n = len(bed_df)
     s = max(30, min(int(start_min), n - 5))
 
-    rr = bed_df["rr"].to_numpy(dtype=float)
-    hr = bed_df["hr"].to_numpy(dtype=float)
-    spo2 = bed_df["spo2"].to_numpy(dtype=float)
-    sbp = bed_df["sbp"].to_numpy(dtype=float)
-    dbp = bed_df["dbp"].to_numpy(dtype=float)
-    uo = bed_df["urine_output"].to_numpy(dtype=float)
-    etco2 = bed_df["etco2"].to_numpy(dtype=float)
-    pip = bed_df["pip"].to_numpy(dtype=float)
-    vte = bed_df["vte"].to_numpy(dtype=float)
-    temp_grad = bed_df["temp_gradient"].to_numpy(dtype=float)
-    art = bed_df["artifact_suppressed"].to_numpy(dtype=bool)
-    sqi = bed_df["sqi_status"].to_numpy(dtype=object)
+    rr = bed_df["rr"].to_numpy(dtype=float, copy=True)
+    hr = bed_df["hr"].to_numpy(dtype=float, copy=True)
+    spo2 = bed_df["spo2"].to_numpy(dtype=float, copy=True)
+    sbp = bed_df["sbp"].to_numpy(dtype=float, copy=True)
+    dbp = bed_df["dbp"].to_numpy(dtype=float, copy=True)
+    uo = bed_df["urine_output"].to_numpy(dtype=float, copy=True)
+    etco2 = bed_df["etco2"].to_numpy(dtype=float, copy=True)
+    pip = bed_df["pip"].to_numpy(dtype=float, copy=True)
+    vte = bed_df["vte"].to_numpy(dtype=float, copy=True)
+    temp_grad = bed_df["temp_gradient"].to_numpy(dtype=float, copy=True)
+    art = bed_df["artifact_suppressed"].to_numpy(dtype=bool, copy=True)
+    sqi = bed_df["sqi_status"].to_numpy(dtype=object, copy=True)
 
     kind = spec["kind"]
     if kind in ("artifact_only", "artifact_and_relief"):
@@ -1453,6 +1580,30 @@ def build_hl7_fhir_r4_bundle(
     }
 
 
+
+def format_completed_action_log(
+    pid: str,
+    minute_idx: int,
+    role: str,
+    action_label: str,
+    detail: str,
+    risk_pct: float,
+    active_syndromes: list[str] | None = None,
+) -> dict:
+    """Builds a structured, audit-ready record of a completed bedside action."""
+    clock_str = format_minute_clock(minute_idx)
+    syn_txt = ", ".join(active_syndromes) if active_syndromes else "Baseline / Sub-threshold"
+    return {
+        "minute_index": int(minute_idx),
+        "time_str": clock_str,
+        "role": role,
+        "type": "Completed Action",
+        "category": "Closed-Loop Audit",
+        "label": action_label,
+        "detail": f"{detail} | Context: {syn_txt} (15m Risk {risk_pct:.1f}%)",
+        "completed_summary": f"[{role}] {clock_str} — {action_label}: {detail}",
+    }
+
 def build_shift_event_strip(df: pd.DataFrame, selected_min: int, care_logs: list[dict], med_events: list[dict] | None = None) -> pd.DataFrame:
     rows = []
     for ev in med_events or []:
@@ -1464,7 +1615,9 @@ def build_shift_event_strip(df: pd.DataFrame, selected_min: int, care_logs: list
         m_idx = int(item.get("minute_index", 0))
         if m_idx <= selected_min:
             role_tag = item.get("role", "RN")
-            rows.append({"minute_index": m_idx, "Time": item.get("time_str", ""), "Type": f"[{role_tag}] {item.get('type', 'Care Log')}", "Event": item.get("label", ""), "Detail": item.get("detail", "")})
+            raw_type = item.get("type", "Care Log")
+            type_badge = f"✅ [{role_tag}] Completed" if raw_type in ("Care Intervention", "Completed Action", "Workflow State") else f"[{role_tag}] {raw_type}"
+            rows.append({"minute_index": m_idx, "Time": item.get("time_str", ""), "Type": type_badge, "Event": item.get("label", ""), "Detail": item.get("detail", "")})
     if not rows:
         return pd.DataFrame(columns=["Time", "Type", "Event", "Detail"])
     return pd.DataFrame(rows).sort_values("minute_index", ascending=False).drop(columns=["minute_index"]).reset_index(drop=True)
@@ -1679,9 +1832,9 @@ def run_multi_model_benchmark(cohort_df: pd.DataFrame, threshold: float = 0.50) 
 def forecast_quantile_trajectory(patient_df: pd.DataFrame, selected_min: int) -> pd.DataFrame:
     safe_idx = min(max(30, int(selected_min)), len(patient_df) - 1)
     hist_df = patient_df.iloc[max(0, safe_idx - 180) : safe_idx + 1].copy()
-    t_hist = hist_df["minute_index"].to_numpy(dtype=float).reshape(-1, 1)
+    t_hist = hist_df["minute_index"].to_numpy(dtype=float, copy=True).reshape(-1, 1)
     risk_col = "ml_risk_prob" if "ml_risk_prob" in hist_df.columns else ("prob_lightgbm" if "prob_lightgbm" in hist_df.columns else "prob_random")
-    y_hist = hist_df[risk_col].to_numpy(dtype=float)
+    y_hist = hist_df[risk_col].to_numpy(dtype=float, copy=True)
     base_ts = pd.to_datetime(patient_df.iloc[safe_idx]["timestamp"])
     horizons = [0, 30, 60, 120]
     future_t = np.array([safe_idx + h for h in horizons], dtype=float).reshape(-1, 1)
@@ -1722,7 +1875,7 @@ def compute_threshold_metrics(full_cohort_df: pd.DataFrame, base_summary_df: pd.
         row_copy = row.to_dict()
         prob_col = row_copy["prob_col"]
         if prob_col in clean_df.columns:
-            probs = clean_df[prob_col].to_numpy(dtype=float) / 100.0
+            probs = clean_df[prob_col].to_numpy(dtype=float, copy=True) / 100.0
             preds = (probs >= threshold).astype(int)
             ppv = precision_score(y_arr, preds, zero_division=0)
             sens = recall_score(y_arr, preds, zero_division=0)
@@ -2118,7 +2271,7 @@ for pid in PATIENT_PROFILES.keys():
     snapshot_rows[pid] = p_row
     eff_state = get_bed_effective_state(pid, p_row, current_min)
     snapshot_states[pid] = eff_state
-    recent_coil = p_slice["phys_squeeze_score"].tail(30).to_numpy(dtype=float)
+    recent_coil = p_slice["phys_squeeze_score"].tail(30).to_numpy(dtype=float, copy=True)
     snapshot_sparklines[pid] = build_inline_sparkline_svg(recent_coil, stroke_color=eff_state["spark_color"])
     if eff_state["tier"] == "ALERT":
         alert_count += 1
@@ -2403,7 +2556,7 @@ def render_vital_card(title: str, value_str: str, z_val: float, vel_str: str, ba
 
 
 left_col, right_col = st.columns([1.08, 1.42], gap="large")
-active_alerts = evaluate_bedside_context(current_row)
+active_alerts = evaluate_bedside_context(current_row, bp_modality=bp_modality_str)
 suppressed_so_far = int(df.iloc[: selected_min + 1]["artifact_suppressed"].sum())
 patient_care_logs = st.session_state.care_logs.get(selected_pid, [])
 current_risk_pct = get_primary_risk_pct(current_row)
@@ -2438,13 +2591,29 @@ with left_col:
             f"<li style='margin-bottom:4px; color:#F8FAFC;'><strong>{a['title']}:</strong> <span style='color:#FECDD3;'>{a['signal_read']}</span></li>"
             for a in active_alerts
         )
-        deduped_cues = list(dict.fromkeys(cue for a in active_alerts for cue in a["bedside_cues"]))
-        if beginner_mode and deduped_cues:
-            cues_html = "".join(f"<li style='margin-bottom:3px; color:#F1F5F9;'>{c}</li>" for c in deduped_cues[:3])
+        # Collect prioritized, deduplicated signal-anchored action items
+        prioritized_items = []
+        seen_actions = set()
+        for a in active_alerts:
+            for it in a.get("action_items", []):
+                if it["action"] not in seen_actions:
+                    seen_actions.add(it["action"])
+                    prioritized_items.append((a["title"], it))
+
+        if beginner_mode and prioritized_items:
+            items_html = "".join(
+                f"<div style='background:rgba(15,23,42,0.72); border:1px solid rgba(244,63,94,0.28); "
+                f"border-radius:7px; padding:7px 9px; margin-bottom:6px;'>"
+                f"<div style='font-size:0.82rem; font-weight:700; color:#F8FAFC;'>• {it['action']}</div>"
+                f"<div style='font-size:0.74rem; color:#FDA4AF; font-family:monospace; margin-top:2px;'>↳ Signal: {it['driver']}</div>"
+                f"<div style='font-size:0.74rem; color:#CBD5E1; margin-top:1px;'>Why: {it['rationale']}</div>"
+                f"</div>"
+                for _, it in prioritized_items[:3]
+            )
             footer_html = (
                 f"<div style='margin-top:8px; padding-top:8px; border-top:1px solid rgba(244,63,94,0.32);'>"
-                f"<div style='font-size:0.80rem; font-weight:800; color:#FDA4AF; margin-bottom:4px;'>🩺 Bedside Action Checklist</div>"
-                f"<ul style='margin:0; padding-left:18px; font-size:0.82rem;'>{cues_html}</ul></div>"
+                f"<div style='font-size:0.80rem; font-weight:800; color:#FDA4AF; margin-bottom:6px;'>🩺 Signal-Anchored Bedside Checklist</div>"
+                f"{items_html}</div>"
             )
         else:
             footer_html = (
@@ -2455,24 +2624,63 @@ with left_col:
         st.markdown(
             f"<div style='background:linear-gradient(180deg, rgba(136,19,55,0.48) 0%, rgba(28,24,36,0.96) 100%); "
             f"border:1px solid rgba(244,63,94,0.65); border-left:5px solid #F43F5E; border-radius:10px; "
-            f"padding:12px 14px; margin-bottom:12px;'>"
+            f"padding:12px 14px; margin-bottom:8px;'>"
             f"<div style='font-size:0.90rem; font-weight:800; color:#FDA4AF; margin-bottom:6px;'>{header_label}</div>"
             f"<ul style='margin:0; padding-left:18px; font-size:0.83rem;'>{triggers_html}</ul>"
             f"{footer_html}</div>",
             unsafe_allow_html=True,
         )
+        # Render matching 1-tap quick-complete buttons directly beneath the checklist so clinicians can act & document in 1 tap
+        if beginner_mode and prioritized_items:
+            quick_tags = list(dict.fromkeys(it["linked_tag"] for _, it in prioritized_items[:3] if it.get("linked_tag") in CARE_TAG_EFFECTS))
+            if quick_tags:
+                q_cols = st.columns(len(quick_tags))
+                syn_names_banner = [a["title"] for a in active_alerts]
+                for q_i, q_tag in enumerate(quick_tags):
+                    if q_cols[q_i].button(f"⚡ Complete: {q_tag}", key=f"banner_act_{selected_pid}_{selected_min}_{q_tag}", use_container_width=True):
+                        eff_det = apply_care_tag_to_telemetry(DB_NAME, selected_pid, int(selected_min), q_tag)
+                        done_rec = format_completed_action_log(
+                            pid=selected_pid,
+                            minute_idx=int(selected_min),
+                            role="RN",
+                            action_label=q_tag,
+                            detail=eff_det,
+                            risk_pct=current_risk_pct,
+                            active_syndromes=syn_names_banner,
+                        )
+                        done_rec["type"] = "Care Intervention"
+                        st.session_state.care_logs[selected_pid].append(done_rec)
+                        st.session_state[f"last_completed_{selected_pid}"] = done_rec["completed_summary"]
+                        st.toast(f"Documented: {done_rec['completed_summary']}")
+                        st.cache_data.clear()
+                        st.rerun()
     elif bool(current_row.get("phys_squeeze_active", False)) and active_alerts:
         triggers_html = "".join(
             f"<li style='margin-bottom:4px; color:#F8FAFC;'><strong>{a['title']}:</strong> <span style='color:#FDE68A;'>{a['signal_read']}</span></li>"
             for a in active_alerts
         )
-        deduped_cues = list(dict.fromkeys(cue for a in active_alerts for cue in a["bedside_cues"]))
-        if beginner_mode and deduped_cues:
-            cues_html = "".join(f"<li style='margin-bottom:3px; color:#F1F5F9;'>{c}</li>" for c in deduped_cues[:3])
+        prioritized_items = []
+        seen_actions = set()
+        for a in active_alerts:
+            for it in a.get("action_items", []):
+                if it["action"] not in seen_actions:
+                    seen_actions.add(it["action"])
+                    prioritized_items.append((a["title"], it))
+
+        if beginner_mode and prioritized_items:
+            items_html = "".join(
+                f"<div style='background:rgba(15,23,42,0.72); border:1px solid rgba(245,158,11,0.28); "
+                f"border-radius:7px; padding:7px 9px; margin-bottom:6px;'>"
+                f"<div style='font-size:0.82rem; font-weight:700; color:#F8FAFC;'>• {it['action']}</div>"
+                f"<div style='font-size:0.74rem; color:#FCD34D; font-family:monospace; margin-top:2px;'>↳ Signal: {it['driver']}</div>"
+                f"<div style='font-size:0.74rem; color:#CBD5E1; margin-top:1px;'>Why: {it['rationale']}</div>"
+                f"</div>"
+                for _, it in prioritized_items[:3]
+            )
             footer_html = (
                 f"<div style='margin-top:8px; padding-top:8px; border-top:1px solid rgba(245,158,11,0.32);'>"
-                f"<div style='font-size:0.80rem; font-weight:800; color:#FCD34D; margin-bottom:4px;'>🩺 Quiet Watch — Early Bedside Check</div>"
-                f"<ul style='margin:0; padding-left:18px; font-size:0.82rem;'>{cues_html}</ul></div>"
+                f"<div style='font-size:0.80rem; font-weight:800; color:#FCD34D; margin-bottom:6px;'>🩺 Quiet Watch — Signal-Anchored Bedside Check</div>"
+                f"{items_html}</div>"
             )
         else:
             footer_html = (
@@ -2590,7 +2798,7 @@ with right_col:
             ("temp_gradient_zscore", "Temp ΔT", c_pink),
         ]:
             fig_z.add_trace(go.Scatter(x=window_df["timestamp"], y=window_df[col], mode="lines", name=label, line=dict(color=color, width=2.2)))
-        z_vals_window = window_df[["rr_zscore", "hr_zscore", "pip_zscore", "etco2_zscore", "sbp_zscore", "pulse_pressure_zscore", "temp_gradient_zscore"]].to_numpy(dtype=float)
+        z_vals_window = window_df[["rr_zscore", "hr_zscore", "pip_zscore", "etco2_zscore", "sbp_zscore", "pulse_pressure_zscore", "temp_gradient_zscore"]].to_numpy(dtype=float, copy=True)
         z_min_bound = float(min(-3.5, np.nanmin(z_vals_window) - 0.6))
         z_max_bound = float(max(4.5, np.nanmax(z_vals_window) + 0.8))
         fig_z.update_layout(
@@ -2653,7 +2861,8 @@ with right_col:
                 st.session_state.care_logs[selected_pid].append({"minute_index": int(selected_min), "time_str": shift_clock, "role": clinician_role, "type": "Bedside Note", "category": "Clinical Note", "label": "Bedside Note", "detail": note_input.strip()})
                 st.rerun()
 
-        st.caption("⚡ **1-Tap Active Interventions** (Logs role + applies real-time artifact damping / recovery to bed):")
+        st.caption("⚡ **1-Tap Active Interventions** (Executes telemetry damping/recovery & documents completed action with timestamp + role):")
+        syn_names = [a["title"] for a in active_alerts]
         tag_cols = st.columns(3)
         for cat_idx, (cat_name, tags) in enumerate(ARTIFACT_TAGS.items()):
             with tag_cols[cat_idx]:
@@ -2661,9 +2870,32 @@ with right_col:
                 for tag_label in tags:
                     if st.button(f"+ {tag_label}", key=f"tag_{selected_pid}_{tag_label}", use_container_width=True):
                         effect_detail = apply_care_tag_to_telemetry(DB_NAME, selected_pid, int(selected_min), tag_label)
-                        st.session_state.care_logs[selected_pid].append({"minute_index": int(selected_min), "time_str": shift_clock, "role": clinician_role, "type": "Care Intervention", "category": cat_name, "label": tag_label, "detail": effect_detail})
+                        completed_rec = format_completed_action_log(
+                            pid=selected_pid,
+                            minute_idx=int(selected_min),
+                            role=clinician_role,
+                            action_label=tag_label,
+                            detail=effect_detail,
+                            risk_pct=current_risk_pct,
+                            active_syndromes=syn_names,
+                        )
+                        completed_rec["type"] = "Care Intervention"
+                        completed_rec["category"] = cat_name
+                        st.session_state.care_logs[selected_pid].append(completed_rec)
+                        st.session_state[f"last_completed_{selected_pid}"] = completed_rec["completed_summary"]
+                        st.toast(f"Documented: {completed_rec['completed_summary']}")
                         st.cache_data.clear()
                         st.rerun()
+
+        last_done_txt = st.session_state.get(f"last_completed_{selected_pid}")
+        if last_done_txt:
+            st.markdown(
+                f"<div style='background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.42); "
+                f"border-left:4px solid #10B981; border-radius:8px; padding:8px 12px; margin:8px 0; "
+                f"font-size:0.82rem; color:#ECFDF5;'>"
+                f"<strong>✅ Last Completed Action Documented:</strong> {last_done_txt}</div>",
+                unsafe_allow_html=True,
+            )
 
         h_strip1, h_strip2, h_strip3 = st.columns([2.2, 0.9, 0.9])
         h_strip1.markdown(f"**🧭 Shift Event Timeline** • Filtered Blips: `{suppressed_so_far}`")
