@@ -1708,12 +1708,12 @@ def explain_minute_prediction(patient_df: pd.DataFrame, importance_df: pd.DataFr
 def build_benchmark_models() -> dict:
     models = {}
     if HAS_LIGHTGBM:
-        models["LightGBM (MAC-V3.2 15m Lead Default)"] = LGBMClassifier(
+        models["LightGBM (Mac 1 15m Lead Default)"] = LGBMClassifier(
             n_estimators=120, max_depth=4, num_leaves=31, learning_rate=0.06,
             class_weight="balanced", random_state=42, verbose=-1, n_jobs=-1,
         )
     else:
-        models["HistGBDT (MAC-V3.2 15m Lead Fallback)"] = HistGradientBoostingClassifier(
+        models["HistGBDT (Mac 1 15m Lead Fallback)"] = HistGradientBoostingClassifier(
             max_iter=120, max_depth=4, learning_rate=0.06, class_weight="balanced", random_state=42,
         )
     models["Random Forest (Tree Baseline)"] = RandomForestClassifier(
@@ -1913,7 +1913,7 @@ def render_ml_benchmark_tab(patient_df: pd.DataFrame, full_cohort_df: pd.DataFra
     fig_prob.add_trace(go.Scatter(x=cone_df["timestamp"], y=cone_df["q10"], mode="lines", name="+120m Trend Cone (Watch)", fill="tonexty", fillcolor="rgba(245, 158, 11, 0.16)", line=dict(color="rgba(245, 158, 11, 0.35)", width=1, dash="dot")))
     fig_prob.add_trace(go.Scatter(x=cone_df["timestamp"], y=cone_df["q50"], mode="lines+markers", name="+120m Median Trend", line=dict(color="#F59E0B", width=2.5, dash="dash"), marker=dict(size=6)))
     fig_prob.add_hline(y=thresh_pct, line_dash="dash", line_color="#F43F5E", annotation_text=f"{int(round(thresh_pct))}% 15m Alert Cutoff")
-    fig_prob.update_layout(title="MAC-V3.2 15m Early-Warning Risk & +120m Quiet Trend Cone (%)", template="plotly_dark", font=dict(color="#E2E8F0"), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg, dragmode="pan", height=275, margin=dict(l=10, r=10, t=36, b=52), yaxis=dict(range=[0, 105], title="15m Risk (%)", gridcolor="rgba(255,255,255,0.06)"), xaxis=dict(gridcolor="rgba(255,255,255,0.05)"), legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5))
+    fig_prob.update_layout(title="Mac 1 — 15m Early-Warning Risk & +120m Quiet Trend Cone (%)", template="plotly_dark", font=dict(color="#E2E8F0"), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg, dragmode="pan", height=275, margin=dict(l=10, r=10, t=36, b=52), yaxis=dict(range=[0, 105], title="15m Risk (%)", gridcolor="rgba(255,255,255,0.06)"), xaxis=dict(gridcolor="rgba(255,255,255,0.05)"), legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5))
     st.plotly_chart(fig_prob, use_container_width=True, config=TOUCH_CHART_CONFIG)
 
     local_drivers = explain_minute_prediction(patient_df, importance_df, selected_min).head(5)
@@ -1952,7 +1952,7 @@ def render_ml_benchmark_tab(patient_df: pd.DataFrame, full_cohort_df: pd.DataFra
 # ==============================================================================
 
 st.set_page_config(
-    page_title="MAC-V3.2 | Bedside Trajectory & Early-Warning Cockpit",
+    page_title="Mac 1 | Bedside Trajectory & Early-Warning Cockpit",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -2256,6 +2256,33 @@ st.markdown(
     .pill-drift {{ background-color: rgba(245, 158, 11, 0.20); color: {c_drift}; border: 1px solid rgba(245, 158, 11, 0.36); padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; }}
     .pill-assess {{ background-color: rgba(56, 189, 248, 0.20); color: {c_cyan}; border: 1px solid rgba(56, 189, 248, 0.36); padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; }}
     .pill-critical {{ background-color: rgba(244, 63, 94, 0.24); color: {c_crit}; border: 1px solid rgba(244, 63, 94, 0.42); padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800; }}
+    @media (max-width: 768px) {{
+        .block-container {{
+            padding-top: 2.0rem !important;
+            padding-left: 0.65rem !important;
+            padding-right: 0.65rem !important;
+            padding-bottom: 1.8rem !important;
+        }}
+        .command-bar {{
+            padding: 8px 11px !important;
+            margin-bottom: 8px !important;
+        }}
+        .bed-tile {{
+            padding: 7px 9px !important;
+            margin-bottom: 4px !important;
+        }}
+        .vital-card {{
+            padding: 8px 10px !important;
+            margin-bottom: 6px !important;
+        }}
+        div.stButton > button,
+        button[data-testid="stBaseButton-secondary"],
+        button[data-testid="stBaseButton-primary"] {{
+            font-size: 0.78rem !important;
+            padding-top: 6px !important;
+            padding-bottom: 6px !important;
+        }}
+    }}
 </style>
 """,
     unsafe_allow_html=True,
@@ -2288,7 +2315,7 @@ with top_h1:
         <div class="command-bar">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <div style="display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;">
-                    <span style="font-size:1.36rem; font-weight:800; color:#F8FAFC; letter-spacing:-0.01em;">⚡ MAC-V3.2</span>
+                    <span style="font-size:1.36rem; font-weight:800; color:#F8FAFC; letter-spacing:-0.01em;">⚡ Mac 1</span>
                     <span style="font-size:0.93rem; font-weight:600; color:#94A3B8;">Multi-System Acuity &amp; Clinical Velocity</span>
                     <span style="background:rgba(56,189,248,0.14); color:#38BDF8; border:1px solid rgba(56,189,248,0.32);
                           padding:2px 9px; border-radius:999px; font-size:0.71rem; font-weight:700; letter-spacing:0.03em;">
@@ -2359,6 +2386,93 @@ if sort_by_acuity and visible_pids:
         reverse=True,
     )
 
+sim_pid = st.session_state.selected_pid
+sim_meta = PATIENT_PROFILES[sim_pid]
+df_sim = cohort_df[cohort_df["patient_id"] == sim_pid].reset_index(drop=True)
+# Timeline Scrubbing, Playback & Bed Simulation Deck
+with st.container(border=True):
+    ctrl1, ctrl2, ctrl3 = st.columns([2.1, 1.75, 1.15])
+    with ctrl1:
+        def _on_slider_scrub():
+            st.session_state.is_playing = False
+            st.session_state.advance_tick = False
+            st.session_state.auto_paused_alert_info = None
+
+        if "pending_jump_min" in st.session_state and st.session_state.pending_jump_min is not None:
+            st.session_state.selected_min = int(min(max(30, int(st.session_state.pending_jump_min)), SHIFT_MINUTES - 1))
+            st.session_state.pending_jump_min = None
+        selected_min = st.slider(
+            "⏱️ 24-Hour Shift Timeline (07:00 AM – 06:59 AM)",
+            min_value=30,
+            max_value=SHIFT_MINUTES - 1,
+            key="selected_min",
+            on_change=_on_slider_scrub,
+        )
+        df = cohort_df[cohort_df["patient_id"] == st.session_state.selected_pid].reset_index(drop=True)
+        current_row = df_sim.iloc[selected_min]
+        shift_clock = current_row["timestamp"].strftime("%I:%M %p").lstrip("0")
+        is_day_shift = selected_min < 720
+        shift_badge = "☀️ DAY SHIFT" if is_day_shift else "🌙 NIGHT SHIFT"
+        shift_elapsed = selected_min if is_day_shift else (selected_min - 720)
+        auto_pause_msg = st.session_state.get("auto_paused_alert_info")
+        if auto_pause_msg and not st.session_state.is_playing:
+            st.markdown(
+                f"<div style='background:rgba(244,63,94,0.16); border:1px solid rgba(244,63,94,0.45); "
+                f"color:#FDA4AF; border-radius:7px; padding:4px 10px; font-size:0.80rem; font-weight:700; "
+                f"margin-bottom:6px;'>{auto_pause_msg}</div>",
+                unsafe_allow_html=True,
+            )
+        st.caption(f"**{shift_badge}** • **{shift_clock}** ({shift_elapsed // 60}h {shift_elapsed % 60:02d}m into shift)")
+
+        p_col1, p_col2, p_col3, p_col4 = st.columns([0.9, 1.1, 0.9, 1.1])
+        p_col1.button("⏪ -5m", on_click=nudge_minute, args=(-5,), use_container_width=True)
+        p_col2.button("⏸️ Pause" if st.session_state.is_playing else "▶️ Play", on_click=toggle_play, use_container_width=True)
+        p_col3.button("+5m ⏩", on_click=nudge_minute, args=(5,), use_container_width=True)
+        p_col4.selectbox("Speed", options=[1, 5, 15], format_func=lambda x: f"{x}m/tick", key="play_step", label_visibility="collapsed")
+
+        s_col1, s_col2, s_col3 = st.columns([1.0, 1.0, 1.35])
+        s_col1.button("☀️ 07:35", on_click=jump_to_minute, args=(35,), use_container_width=True, help="Jump to Day Shift 7:35 AM")
+        s_col2.button("🌙 19:35", on_click=jump_to_minute, args=(755,), use_container_width=True, help="Jump to Night Shift 7:35 PM")
+        with s_col3:
+            def _on_pause_toggle():
+                if not st.session_state.get("auto_pause_on_alert", True):
+                    st.session_state.auto_paused_alert_info = None
+            st.toggle("Auto-Pause", key="auto_pause_on_alert", on_change=_on_pause_toggle, help="Auto-pause playback when a new floor alert fires")
+
+    with ctrl2:
+        st.markdown(f"**🎛️ Simulate Bed Event ({sim_meta['bed']})**")
+        sim_event_choice = st.selectbox("Everyday Clinical Event", options=list(SIMULATE_BED_EVENTS.keys()), key=f"sim_choice_{sim_pid}", label_visibility="collapsed")
+        sim_b1, sim_b2 = st.columns([1.3, 1.0])
+        if sim_b1.button("⚡ Trigger Event", use_container_width=True):
+            st.session_state.is_playing = False
+            st.session_state.advance_tick = False
+            spec = SIMULATE_BED_EVENTS[sim_event_choice]
+            new_view_min = inject_simulated_bed_event(DB_NAME, sim_pid, int(selected_min), sim_event_choice)
+            st.session_state.care_logs[sim_pid].append({"minute_index": int(selected_min), "time_str": shift_clock, "type": "Simulated Event", "category": "Bedside Scenario", "label": spec["log_label"], "detail": spec["log_detail"]})
+            st.session_state.pending_jump_min = int(new_view_min)
+            st.cache_data.clear()
+            st.rerun()
+        if sim_b2.button("🔄 Reset Bed", use_container_width=True):
+            st.session_state.is_playing = False
+            st.session_state.advance_tick = False
+            st.session_state.auto_paused_alert_info = None
+            st.session_state.assessing_until.pop(sim_pid, None)
+            st.session_state.care_hold_until.pop(sim_pid, None)
+            reset_single_bed_telemetry(DB_NAME, sim_pid)
+            st.session_state.care_logs[sim_pid] = []
+            st.cache_data.clear()
+            st.rerun()
+        bed_log_cnt = len(st.session_state.care_logs.get(sim_pid, []))
+        med_cnt = len(sim_meta.get("med_events", []))
+        st.caption(f"Logged: `{bed_log_cnt}` • Protocol: `{med_cnt}` • Line: `{sim_meta.get('bp_modality', 'ART (1m)')}`")
+
+    with ctrl3:
+        beginner_mode = st.toggle("🩺 Bedside View", value=True, key="beginner_mode_toggle", help="Toggle plain-language bedside checklists vs Z-score telemetry")
+        legacy_fp = int(df_sim.loc[~df["pre_ehr_alert"], "legacy_static_alert"].sum())
+        clicks_saved = int((selected_min / 60.0) * 12 * len(PATIENT_PROFILES))
+        st.caption(f"🛡️ **False Alarms (Quiet):** `0` vs `{legacy_fp}` Legacy\n\n⚡ **EHR Clicks Saved:** `{clicks_saved}`")
+
+
 # 12-Bed Micro-Sparkline Central Station Matrix
 if not visible_pids:
     st.info("No active alerts or watches at this exact minute. Tap **⏭️ Next Floor Alert** or switch to **All 12 Beds**.")
@@ -2403,85 +2517,6 @@ else:
 selected_pid = st.session_state.selected_pid
 profile_meta = PATIENT_PROFILES[selected_pid]
 df = cohort_df[cohort_df["patient_id"] == selected_pid].reset_index(drop=True)
-
-# Timeline Scrubbing, Playback & Bed Simulation Deck
-with st.container(border=True):
-    ctrl1, ctrl2, ctrl3 = st.columns([2.1, 1.75, 1.15])
-    with ctrl1:
-        def _on_slider_scrub():
-            st.session_state.is_playing = False
-            st.session_state.advance_tick = False
-            st.session_state.auto_paused_alert_info = None
-
-        selected_min = st.slider(
-            "⏱️ 24-Hour Shift Timeline (07:00 AM – 06:59 AM)",
-            min_value=30,
-            max_value=SHIFT_MINUTES - 1,
-            key="selected_min",
-            on_change=_on_slider_scrub,
-        )
-        current_row = df.iloc[selected_min]
-        shift_clock = current_row["timestamp"].strftime("%I:%M %p").lstrip("0")
-        is_day_shift = selected_min < 720
-        shift_badge = "☀️ DAY SHIFT" if is_day_shift else "🌙 NIGHT SHIFT"
-        shift_elapsed = selected_min if is_day_shift else (selected_min - 720)
-        auto_pause_msg = st.session_state.get("auto_paused_alert_info")
-        if auto_pause_msg and not st.session_state.is_playing:
-            st.markdown(
-                f"<div style='background:rgba(244,63,94,0.16); border:1px solid rgba(244,63,94,0.45); "
-                f"color:#FDA4AF; border-radius:7px; padding:4px 10px; font-size:0.80rem; font-weight:700; "
-                f"margin-bottom:6px;'>{auto_pause_msg}</div>",
-                unsafe_allow_html=True,
-            )
-        st.caption(f"**{shift_badge}** • **{shift_clock}** ({shift_elapsed // 60}h {shift_elapsed % 60:02d}m into shift)")
-
-        p_col1, p_col2, p_col3, p_col4 = st.columns([0.9, 1.1, 0.9, 1.1])
-        p_col1.button("⏪ -5m", on_click=nudge_minute, args=(-5,), use_container_width=True)
-        p_col2.button("⏸️ Pause" if st.session_state.is_playing else "▶️ Play", on_click=toggle_play, use_container_width=True)
-        p_col3.button("+5m ⏩", on_click=nudge_minute, args=(5,), use_container_width=True)
-        p_col4.selectbox("Speed", options=[1, 5, 15], format_func=lambda x: f"{x}m/tick", key="play_step", label_visibility="collapsed")
-
-        s_col1, s_col2, s_col3 = st.columns([1.0, 1.0, 1.35])
-        s_col1.button("☀️ 07:35", on_click=jump_to_minute, args=(35,), use_container_width=True, help="Jump to Day Shift 7:35 AM")
-        s_col2.button("🌙 19:35", on_click=jump_to_minute, args=(755,), use_container_width=True, help="Jump to Night Shift 7:35 PM")
-        with s_col3:
-            def _on_pause_toggle():
-                if not st.session_state.get("auto_pause_on_alert", True):
-                    st.session_state.auto_paused_alert_info = None
-            st.toggle("Auto-Pause", key="auto_pause_on_alert", on_change=_on_pause_toggle, help="Auto-pause playback when a new floor alert fires")
-
-    with ctrl2:
-        st.markdown(f"**🎛️ Simulate Bed Event ({profile_meta['bed']})**")
-        sim_event_choice = st.selectbox("Everyday Clinical Event", options=list(SIMULATE_BED_EVENTS.keys()), key=f"sim_choice_{selected_pid}", label_visibility="collapsed")
-        sim_b1, sim_b2 = st.columns([1.3, 1.0])
-        if sim_b1.button("⚡ Trigger Event", use_container_width=True):
-            st.session_state.is_playing = False
-            st.session_state.advance_tick = False
-            spec = SIMULATE_BED_EVENTS[sim_event_choice]
-            new_view_min = inject_simulated_bed_event(DB_NAME, selected_pid, int(selected_min), sim_event_choice)
-            st.session_state.care_logs[selected_pid].append({"minute_index": int(selected_min), "time_str": shift_clock, "type": "Simulated Event", "category": "Bedside Scenario", "label": spec["log_label"], "detail": spec["log_detail"]})
-            st.session_state.selected_min = int(new_view_min)
-            st.cache_data.clear()
-            st.rerun()
-        if sim_b2.button("🔄 Reset Bed", use_container_width=True):
-            st.session_state.is_playing = False
-            st.session_state.advance_tick = False
-            st.session_state.auto_paused_alert_info = None
-            st.session_state.assessing_until.pop(selected_pid, None)
-            st.session_state.care_hold_until.pop(selected_pid, None)
-            reset_single_bed_telemetry(DB_NAME, selected_pid)
-            st.session_state.care_logs[selected_pid] = []
-            st.cache_data.clear()
-            st.rerun()
-        bed_log_cnt = len(st.session_state.care_logs.get(selected_pid, []))
-        med_cnt = len(profile_meta.get("med_events", []))
-        st.caption(f"Logged: `{bed_log_cnt}` • Protocol: `{med_cnt}` • Line: `{profile_meta.get('bp_modality', 'ART (1m)')}`")
-
-    with ctrl3:
-        beginner_mode = st.toggle("🩺 Bedside View", value=True, key="beginner_mode_toggle", help="Toggle plain-language bedside checklists vs Z-score telemetry")
-        legacy_fp = int(df.loc[~df["pre_ehr_alert"], "legacy_static_alert"].sum())
-        clicks_saved = int((selected_min / 60.0) * 12 * len(PATIENT_PROFILES))
-        st.caption(f"🛡️ **False Alarms (Quiet):** `0` vs `{legacy_fp}` Legacy\n\n⚡ **EHR Clicks Saved:** `{clicks_saved}`")
 
 # Patient Context & Data Freshness Header
 bp_modality_str = profile_meta.get("bp_modality", "ART (1m)")
@@ -2554,6 +2589,17 @@ def render_vital_card(title: str, value_str: str, z_val: float, vel_str: str, ba
     </div>
     """
 
+
+# Active Bed Quick-Status & Tab Anchor Strip
+st.markdown(
+    f"<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; "
+    f"background:rgba(17,26,46,0.72); border:1px solid rgba(56,189,248,0.20); border-radius:9px; "
+    f"padding:6px 10px; margin:4px 0 8px 0; font-size:0.78rem;'>"
+    f"<span><strong>Active Focus:</strong> {profile_meta['bed']} ({selected_pid}) • <strong>15m Risk:</strong> {get_primary_risk_pct(current_row)}% • <strong>Coil:</strong> {current_row['phys_squeeze_score']}%</span>"
+    f"<span style='color:#94A3B8;'>Scroll or tap tabs below for 🫁 Waves • 🎯 Z-Coil • 🧠 15m Risk • 📝 Care Log</span>"
+    f"</div>",
+    unsafe_allow_html=True,
+)
 
 left_col, right_col = st.columns([1.08, 1.42], gap="large")
 active_alerts = evaluate_bedside_context(current_row, bp_modality=bp_modality_str)
